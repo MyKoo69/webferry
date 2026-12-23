@@ -13,12 +13,24 @@ const LOGOS = [
   ["edge", "edge"], ["vivaldi", "vivaldi"], ["librewolf", "librewolf"], ["floorp", "floorp"], ["arc", "arc"],
   ["chromium", "chromium"], ["chrome", "chrome"], ["firefox", "firefox"],
 ];
-const MARKS = {
-  done: '<svg viewBox="0 0 16 16"><path d="m3 8.500 3.500 3.500L13 4.500"/></svg>',
-  failed: '<svg viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></svg>',
-  waiting: '<svg viewBox="0 0 16 16"><path d="M8 7v2"/></svg>',
+const MARK_PATHS = {
+  done: "m3 8.500 3.500 3.500L13 4.500",
+  failed: "m4 4 8 8m0-8-8 8",
+  waiting: "M8 7v2",
   working: "",
 };
+
+function makeMarkIcon(state) {
+  const d = MARK_PATHS[state];
+  if (!d) return null;
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", d);
+  svg.appendChild(path);
+  return svg;
+}
 
 let state = { link: "connecting", browsers: [], job: null };
 let refused = false; // access to the sites was denied: their cookies are out of reach
@@ -145,8 +157,19 @@ function drawChoice() {
   else if (refused) [status, warn] = [t("needAccess"), true];
   say(status, warn);
   button(other && sending ? t("transfer", { browser: to.browser }) : t("bringHere"), ready, async () => {
-    // Already granted at installation, except when the user took it back. Must come first: it needs the click.
-    refused = parts.includes("cookies") && !(await api.permissions.request({ origins: ["<all_urls>"] }));
+    // Check before requesting so Chrome/Edge never reject on already-granted required host_permissions.
+    if (parts.includes("cookies")) {
+      let granted = false;
+      try {
+        granted = await api.permissions.contains({ origins: ["<all_urls>"] });
+        if (!granted) granted = await api.permissions.request({ origins: ["<all_urls>"] });
+      } catch {
+        granted = true;
+      }
+      refused = !granted;
+    } else {
+      refused = false;
+    }
     if (refused) draw();
     else ask(choice.way, { from: from.id, to: to.id, parts, domains: cleanSites(choice.sites) });
   });
@@ -186,7 +209,9 @@ function drawJob(job) {
 
   $("parts").replaceChildren(...PARTS.filter(({ id }) => job.parts[id]).flatMap(({ id, unit }) => {
     const part = job.parts[id];
-    const mark = Object.assign(document.createElement("span"), { className: `mark ${part.state}`, innerHTML: MARKS[part.state] });
+    const mark = Object.assign(document.createElement("span"), { className: `mark ${part.state}` });
+    const icon = makeMarkIcon(part.state);
+    if (icon) mark.appendChild(icon);
     const count = part.state === "done" ? t(unit, { n: part.count }) : part.total ? t("progress", part) : "";
     const rows = [partRow("div", mark, id, count, t(`${id}Hint`))];
     if (part.failed) rows.push(Object.assign(document.createElement("p"), { className: "note warn part-note", textContent: t("itemsFailed", { n: part.failed }) }));
