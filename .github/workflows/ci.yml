@@ -5,6 +5,15 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 jobs:
   build-and-test:
@@ -13,15 +22,12 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
             artifact: webferry-linux-x86_64
             bin: webferry
           - os: macos-latest
-            target: aarch64-apple-darwin
             artifact: webferry-macos-arm64
             bin: webferry
           - os: windows-latest
-            target: x86_64-pc-windows-msvc
             artifact: webferry-windows-x86_64.exe
             bin: webferry.exe
 
@@ -29,26 +35,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Speed up Windows builds (exclude workspace from Defender)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo"
+
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Run unit tests
-        run: cargo test --locked
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cli-${{ matrix.os }}
 
-      - name: Build optimized release binary
-        run: cargo build --release --locked
+      - name: Test & build CLI (release)
+        run: |
+          cargo test --release --locked
+          cargo build --release --locked
 
       - name: Stage release artifact
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
           mkdir -p dist
           cp "target/release/${{ matrix.bin }}" "dist/${{ matrix.artifact }}"
 
       - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
           name: ${{ matrix.artifact }}
           path: dist/${{ matrix.artifact }}
 
   desktop-app:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -64,16 +81,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Speed up Windows builds (exclude workspace from Defender)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.cargo"
+
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install the Linux web view
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gui-${{ matrix.os }}
+
+      - name: Install Linux WebKit dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev patchelf file
 
-      - name: Run app tests
-        run: cargo test -p webferry-gui --locked
+      - name: Test app (release)
+        run: cargo test -p webferry-gui --release --locked
 
       - name: Build installers
         working-directory: gui
