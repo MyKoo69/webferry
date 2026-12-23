@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "WebFerry",
+  "version": "0.5.0",
+  "description": "Transfer your browser sessions cleanly across Chrome, Brave, Edge, Opera, Vivaldi, Helium, and Firefox — 100% locally via WebFerry.",
+  "icons": {
+    "16": "icons/webferry-16.png",
+    "32": "icons/webferry-32.png",
+    "48": "icons/webferry-48.png",
+    "128": "icons/webferry-128.png"
+  },
+  "permissions": [
+    "cookies",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "WebFerry",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/webferry-16.png",
+      "32": "icons/webferry-32.png",
+      "48": "icons/webferry-48.png",
+      "128": "icons/webferry-128.png"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "companion@webferry.app",
+      "strict_min_version": "115.0"
+    }
+  }
+}
