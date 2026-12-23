@@ -8,40 +8,48 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" /></a>
 </p>
 
-Move your **cookies**, **`localStorage`**, and **`IndexedDB`** (including files/Blobs) directly between Firefox-based and Chromium-based browsers. Everything runs locally on your machine — no cloud, no account, no browser automation.
+Move your **cookies**, **`localStorage`**, and **`IndexedDB`** (including files and Blobs) directly between Firefox-based and Chromium-based browsers. Everything runs locally on your machine — no cloud, no account.
 
 ## Download
 
-Grab the latest binary from [Releases](https://github.com/MyKoo69/webferry/releases/latest) (Windows, macOS, Linux) — all binaries are built directly by GitHub Actions.
+Grab the latest build from [Releases](https://github.com/MyKoo69/webferry/releases/latest) (Windows, macOS, Linux — built directly by GitHub Actions):
 
-> **Windows SmartScreen:** the `.exe` isn't code-signed yet, so Windows may show a warning on first run (*More info → Run anyway*), or you can build it yourself below.
+- **WebFerry app** (`WebFerry_…-setup.exe`, `.dmg`, `.AppImage`, `.deb`): desktop window, nothing to type.
+- **`webferry` CLI** (`webferry-windows-x86_64.exe`, `webferry-macos-arm64`, `webferry-linux-x86_64`): command-line binary.
+- **Browser extension** (`webferry-extension.zip`): optional companion for Chrome / Edge / Brave on Windows.
+
+> **First launch:** binaries aren't code-signed yet. On Windows, click *More info → Run anyway*. On macOS, allow it under *System Settings → Privacy & Security*.
+
+<p align="center">
+  <img src="assets/preview.png" alt="WebFerry browser selection" width="82%" />
+</p>
 
 ## Usage
 
-Close your target browser, then run `webferry` for the interactive interface, or use the CLI directly:
+### Desktop app
+
+1. Pick the browser you're leaving and the one you're moving to.
+2. Choose what to bring and uncheck any sites you want to skip.
+3. Close the target browser and click **Transfer** (or **Try it first** for a dry run).
+
+### Command line
 
 ```bash
-# List detected browser profiles
 webferry --list
-
-# Migrate everything between any two browsers
 webferry --from firefox --to brave
-webferry --from helium --to firefox
-
-# Only migrate specific sites
-webferry --from firefox --to chrome --domains chatgpt.com,claude.ai
+webferry --from helium --to firefox --domains chatgpt.com,claude.ai
 ```
 
 ### Supported browsers
 - **Gecko:** Firefox, Zen, LibreWolf, Floorp, Waterfox
 - **Chromium:** Chrome, Brave, Edge, Opera, Opera GX, Vivaldi, Helium, Arc, Chromium
 
-### Note on Chrome / Edge / Brave on Windows
-Firefox → Chromium, macOS, Linux, and all `localStorage` / `IndexedDB` transfers work with **just the binary**.
+### Chrome, Edge & Brave on Windows
+Firefox → Chromium, macOS, Linux, and all `localStorage` / `IndexedDB` transfers work with **just the app**.
 
-On Windows, Chrome, Edge, and Brave lock their session cookies with App-Bound Encryption (`v20`). To transfer those cookies too without re-logging in:
-- Install the **WebFerry Companion** extension (`extension/`) and link it once with `webferry --install-native-host --extension-id <ID>` (no terminal or token needed after that), **or**
-- Pass a standard JSON / Netscape export: `webferry --from chrome --to firefox --cookies-file cookies.json`.
+On Windows, Chrome, Edge, and Brave lock their session cookies with App-Bound Encryption (`v20`). To transfer those cookies too:
+- Install the **WebFerry** browser extension, open the WebFerry app, and click **Extension → Link**.
+- Or pick a JSON / Netscape cookie export (**Use a cookie file…** in the app, or `--cookies-file cookies.json` in the CLI).
 
 *(Sites using hardware TPM-bound DBSC sessions may still ask you to sign in once on the new browser.)*
 
@@ -52,8 +60,11 @@ Requires [Rust](https://rustup.rs/):
 ```bash
 git clone https://github.com/MyKoo69/webferry.git
 cd webferry
-cargo build --release
+cargo build --release                   # CLI
+cargo build --release -p webferry-gui   # Desktop app
 ```
+
+On Linux, the desktop app needs the [Tauri system packages](https://tauri.app/start/prerequisites/#linux).
 
 ## Privacy & License
 

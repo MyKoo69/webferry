@@ -1,0 +1,213 @@
+/* WebFerry look, shared by the desktop app (gui/ui) and the browser extension (extension).
+   Both folders hold the same file: change them together, a test in gui/ checks it. */
+
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("source-sans-3.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: block;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Neutral greys, as in an image editor: color is kept for what matters. */
+  --seam: #1e1e1e;
+  --backdrop: #282828;
+  --panel: #323232;
+  --field: #242424;
+  --control: #444444;
+  --control-hover: #505050;
+  --edge: #5c5c5c;
+  --hover: #3a3a3a;
+
+  --text: #ececec;
+  --dim: #b0b0b0;
+  --faint: #8c8c8c;
+
+  --accent: #7a45e5;
+  --accent-hover: #8a59ee;
+  --accent-soft: #473a63;
+  --accent-text: #c3aaff;
+
+  --good: #7cc484;
+  --warn: #e6b955;
+  --bad: #f08a80;
+}
+
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+
+body {
+  background: var(--backdrop);
+  color: var(--text);
+  font: 400 14px/1.4 "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button, input, select { font: inherit; color: inherit; }
+h1, h2, h3 { font-weight: 600; }
+
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+
+* { scrollbar-width: thin; scrollbar-color: #666 transparent; }
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--control);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--control-hover); }
+.btn:active { background: var(--edge); }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.primary:active { background: var(--accent); }
+.btn.quiet { background: none; border-color: var(--edge); }
+.btn.quiet:hover { background: var(--hover); }
+.btn:disabled { background: #3b3b3b; border-color: transparent; color: #7d7d7d; }
+
+.link {
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+}
+.link:hover { text-decoration-color: currentColor; }
+
+/* Fields */
+.field {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #4a4a4a;
+  border-radius: 4px;
+  background: var(--field);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.field::placeholder { color: var(--faint); opacity: 1; }
+.field:hover { border-color: var(--edge); }
+.field:focus { border-color: var(--accent-text); outline: none; }
+select.field { padding-right: 4px; }
+
+input[type="checkbox"].box {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid #7a7a7a;
+  border-radius: 3px;
+  background: var(--field);
+}
+input[type="checkbox"].box:hover { border-color: #a0a0a0; }
+.box:checked::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 6px;
+  height: 10px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.box:indeterminate::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 6px;
+  height: 2px;
+  background: #fff;
+}
+input[type="checkbox"].box:disabled { border-color: #555; background: none; }
+
+/* What to bring: one line per kind of data, turning into its own result during a transfer. */
+.part {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: start;
+  column-gap: 11px;
+  padding: 8px 16px;
+}
+.part > .mark { margin-top: 2px; }
+.part .name { font-weight: 600; }
+.part .hint { grid-column: 2 / -1; color: var(--dim); font-size: 13px; line-height: 1.3; }
+.part .count { color: var(--dim); font-variant-numeric: tabular-nums; }
+.part.off .name, .part.off .count { color: var(--faint); }
+label.part:hover { background: var(--hover); }
+
+.mark { width: 16px; height: 16px; }
+.mark svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+.mark.done { color: var(--good); }
+.mark.failed { color: var(--bad); }
+.mark.waiting, .mark.stopped { color: var(--faint); }
+.mark.working::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--edge);
+  border-top-color: var(--accent-text);
+  border-radius: 50%;
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn { to { transform: rotate(1turn); } }
+
+.note { color: var(--dim); font-size: 13px; line-height: 1.35; }
+.note.warn { color: var(--warn); }
+.note.bad { color: var(--bad); }
+
+/* The crossing: the two browsers and the line between them, which is also the progress bar. */
+.crossing { --logo: 64px; display: flex; align-items: center; gap: 18px; }
+.crossing img { flex: none; width: var(--logo); height: var(--logo); }
+.crossing .way {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: #4a4a4a;
+  overflow: hidden;
+}
+.crossing .way i {
+  position: absolute;
+  inset: 0;
+  background: var(--accent-hover);
+  transform: scaleX(var(--done, 0));
+  transform-origin: left;
+  transition: transform 0.35s ease-out;
+}
+.crossing.moving .way::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 26%;
+  background: linear-gradient(90deg, transparent, var(--accent-text), transparent);
+  animation: cross 1.5s ease-in-out infinite;
+}
+.crossing.arrived .way i { background: var(--good); }
+.crossing.broken .way i { background: var(--bad); }
+@keyframes cross { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .crossing.moving .way::after { animation: none; opacity: 0; }
+  .crossing .way i { transition: none; }
+  .mark.working::before { animation-duration: 2.4s; }
+}

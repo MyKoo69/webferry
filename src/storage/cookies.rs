@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use rusqlite::{Connection, OpenFlags, params};
 
+use crate::pipeline::site_filter::matches_site;
 use super::cookie_crypto::CookieCipher;
 
 const WEBKIT_EPOCH_OFFSET_SEC: i64 = 11_644_473_600;
@@ -155,8 +156,7 @@ where
             continue;
         }
         if let Some(filter) = domain_filter {
-            let hl = host.to_lowercase();
-            if !filter.iter().any(|d| hl.contains(d)) {
+            if !matches_site(&host, filter) {
                 continue;
             }
         }

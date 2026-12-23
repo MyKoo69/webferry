@@ -281,10 +281,14 @@ pub fn transcode_chromium_origin_to_firefox(
                 let fids_col = (!ff_fids.is_empty()).then(|| ff_fids.join(" "));
 
                 if let Some(t) = tx.as_ref() {
-                    let _ = t.execute(
+                    let stored = t.execute(
                         "INSERT OR REPLACE INTO object_data(object_store_id, key, index_data_values, file_ids, data) VALUES (?1,?2,NULL,?3,?4)",
                         params![ff_os_id, ff_pk, fids_col, ff_data],
                     );
+                    if stored.is_err() {
+                        stats.failed += 1;
+                        continue;
+                    }
                 }
                 pk_cr_to_ff.insert(cr_pk.as_slice(), ff_pk);
                 stats.records += 1;

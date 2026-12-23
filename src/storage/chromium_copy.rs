@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use rayon::prelude::*;
 
+use crate::pipeline::site_filter::matches_site;
+use crate::pipeline::watch::Watch;
 use crate::blink::chromium_idb_dir_to_origin;
 use crate::storage::chromium_cookies_read::{
     ChromiumCookieExtractStats, extract_chromium_cookies, write_cookie_records_to_chromium,
@@ -31,10 +33,7 @@ pub fn copy_chromium_cookies(
         let filtered: Vec<CookieRecord> = ext_cookies
             .iter()
             .filter(|c| match domain_filter {
-                Some(f) => {
-                    let dl = c.domain.to_lowercase();
-                    f.iter().any(|d| dl.contains(d))
-                }
+                Some(f) => matches_site(&c.domain, f),
                 None => true,
             })
             .cloned()
@@ -78,8 +77,7 @@ pub fn copy_chromium_localstorage(
         }
         let origin = extract_ls_key_origin(&k).unwrap_or_default();
         if let Some(filter) = domain_filter {
-            let ol = origin.to_lowercase();
-            if !filter.iter().any(|d| ol.contains(d)) {
+            if !matches_site(&origin, filter) {
                 continue;
             }
         }
@@ -102,15 +100,17 @@ pub fn copy_chromium_localstorage(
 }
 
 /// Copies Chromium `IndexedDB/*.indexeddb.leveldb` (+ `.indexeddb.blob`) directly in parallel with Rayon.
+/// Returns `(origins, bytes_out, files_that_could_not_be_copied)`.
 pub fn copy_chromium_indexeddb(
     src_profile: &Path,
     dst_profile: &Path,
     domain_filter: Option<&HashSet<String>>,
     dry_run: bool,
-) -> Result<(u64, u64)> {
+    watch: &Watch,
+) -> Result<(u64, u64, u64)> {
     let src_idb = src_profile.join("IndexedDB");
     if !src_idb.is_dir() {
-        return Ok((0, 0));
+        return Ok((0, 0, 0));
     }
 
     let dirs: Vec<(PathBuf, String)> = fs::read_dir(&src_idb)?
@@ -123,8 +123,7 @@ pub fn copy_chromium_indexeddb(
             let name = p.file_name()?.to_str()?.to_string();
             let origin = chromium_idb_dir_to_origin(&name)?;
             if let Some(f) = domain_filter {
-                let ol = origin.to_lowercase();
-                if !f.iter().any(|d| ol.contains(d)) {
+                if !matches_site(&origin, f) {
                     return None;
                 }
             }
@@ -137,28 +136,47 @@ pub fn copy_chromium_indexeddb(
         fs::create_dir_all(&dst_idb)?;
     }
 
-    let sizes: Vec<u64> = dirs
+    let sites = watch.sites(dirs.len());
+    let copies: Vec<Copied> = dirs
         .par_iter()
-        .map(|(src_dir, name)| {
-            let mut copied = copy_dir_recursive(src_dir, &dst_idb.join(name), dry_run, true);
-            let blob_name = name.replace(".leveldb", ".blob");
-            let src_blob = src_idb.join(&blob_name);
-            if src_blob.is_dir() {
-                copied += copy_dir_recursive(&src_blob, &dst_idb.join(&blob_name), dry_run, false);
-            }
-            copied
+        .filter_map(|(src_dir, name)| {
+            sites.run(|| {
+                let mut copied = copy_dir_recursive(src_dir, &dst_idb.join(name), dry_run, true);
+                let blob_name = name.replace(".leveldb", ".blob");
+                let src_blob = src_idb.join(&blob_name);
+                if src_blob.is_dir() {
+                    copied.add(copy_dir_recursive(&src_blob, &dst_idb.join(&blob_name), dry_run, false));
+                }
+                copied
+            })
         })
         .collect();
 
-    Ok((sizes.len() as u64, sizes.into_iter().sum()))
+    let origins = copies.len() as u64;
+    let mut total = Copied::default();
+    copies.into_iter().for_each(|c| total.add(c));
+    Ok((origins, total.bytes, total.failed))
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path, dry_run: bool, skip_locks: bool) -> u64 {
+#[derive(Default)]
+struct Copied {
+    bytes: u64,
+    failed: u64,
+}
+
+impl Copied {
+    fn add(&mut self, other: Copied) {
+        self.bytes += other.bytes;
+        self.failed += other.failed;
+    }
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path, dry_run: bool, skip_locks: bool) -> Copied {
     if !dry_run {
         let _ = fs::create_dir_all(dst);
     }
-    let mut total = 0u64;
-    let Ok(rd) = fs::read_dir(src) else { return 0 };
+    let mut total = Copied::default();
+    let Ok(rd) = fs::read_dir(src) else { return Copied { bytes: 0, failed: 1 } };
     for entry in rd.flatten() {
         let p = entry.path();
         let Some(name) = p.file_name().and_then(|n| n.to_str()) else { continue };
@@ -167,12 +185,15 @@ fn copy_dir_recursive(src: &Path, dst: &Path, dry_run: bool, skip_locks: bool) -
         }
         let target = dst.join(name);
         if p.is_dir() {
-            total += copy_dir_recursive(&p, &target, dry_run, false);
+            total.add(copy_dir_recursive(&p, &target, dry_run, false));
         } else if p.is_file() {
             if dry_run {
-                total += fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-            } else if let Ok(n) = fs::copy(&p, &target) {
-                total += n;
+                total.bytes += fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            } else {
+                match fs::copy(&p, &target) {
+                    Ok(n) => total.bytes += n,
+                    Err(_) => total.failed += 1,
+                }
             }
         }
     }

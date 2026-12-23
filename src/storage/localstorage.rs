@@ -9,6 +9,7 @@ use anyhow::Result;
 use rayon::prelude::*;
 use rusqlite::types::ValueRef;
 
+use crate::pipeline::site_filter::matches_site;
 use crate::gecko::folder_to_origin;
 
 use super::cookies::open_sqlite_ro;
@@ -102,8 +103,7 @@ where
         let Some(fname) = folder.file_name().and_then(|n| n.to_str()) else { continue };
         let Some(origin) = folder_to_origin(fname) else { continue };
         if let Some(filter) = domain_filter {
-            let ol = origin.to_lowercase();
-            if !filter.iter().any(|d| ol.contains(d)) {
+            if !matches_site(&origin, filter) {
                 continue;
             }
         }

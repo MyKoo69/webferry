@@ -6,11 +6,14 @@ use std::sync::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::pipeline::site_filter::matches_site;
 use crate::pipeline::universal::{
-    EngineKind, UniversalOptions, discover_all_endpoints, find_endpoint, run_universal_migration,
+    BrowserEndpoint, EngineKind, UniversalOptions, discover_all_endpoints, find_endpoint, run_universal_migration,
 };
 use crate::storage::chromium_cookies_read::extract_chromium_cookies;
 use crate::storage::cookie_record::{CookieRecord, extract_firefox_cookies};
+
+use super::detect::find_extension;
 
 #[derive(Default)]
 pub struct BridgeState {
@@ -66,15 +69,22 @@ fn default_true() -> bool {
 
 /// Lists all detected Gecko & Chromium profiles alongside current cookie buffer stats.
 pub fn action_browsers(state: &Mutex<BridgeState>) -> Value {
-    let endpoints = discover_all_endpoints(None);
+    let browsers: Vec<Value> = discover_all_endpoints(None).iter().map(describe_browser).collect();
     let st = state.lock().unwrap();
     json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
         "bufferedCookies": st.buffered_cookies.len(),
         "bufferedSource": st.source_label,
-        "browsers": endpoints
+        "browsers": browsers
     })
+}
+
+fn describe_browser(endpoint: &BrowserEndpoint) -> Value {
+    let mut described = json!(endpoint);
+    described["open"] = json!(endpoint.is_open());
+    described["hasExtension"] = json!(!find_extension(endpoint).is_empty());
+    described
 }
 
 /// Stores or appends cookies received from the WebExtension into the in-memory Rust buffer.
@@ -113,7 +123,7 @@ pub fn action_pull_cookies(req: &PullCookiesReq, state: &Mutex<BridgeState>) -> 
             st.buffered_cookies
                 .iter()
                 .filter(|c| match filter_opt {
-                    Some(f) => f.iter().any(|d| c.domain.to_lowercase().contains(d)),
+                    Some(f) => matches_site(&c.domain, f),
                     None => true,
                 })
                 .cloned()
@@ -169,6 +179,11 @@ pub fn action_migrate(req: MigrateReq, state: &Mutex<BridgeState>) -> (u16, Valu
     ) else {
         return (404, json!({ "ok": false, "error": "Source or target profile not found" }));
     };
+
+    if !req.dry_run && to.is_open() {
+        let error = format!("{} is running: close it first", to.browser);
+        return (409, json!({ "ok": false, "code": "targetOpen", "error": error }));
+    }
 
     let buffered = if req.use_buffered_cookies {
         let st = state.lock().unwrap();

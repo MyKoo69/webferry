@@ -315,15 +315,26 @@ pub fn transcode_origin_idb(
     }
 
     if !dry_run {
-        if let Ok(written) = write_fresh_leveldb(&ldb_dir, &entries, b"idb_cmp1") {
-            stats.bytes_out += written;
+        match write_fresh_leveldb(&ldb_dir, &entries, b"idb_cmp1") {
+            Ok(written) => stats.bytes_out += written,
+            Err(_) => {
+                // Nothing reached the disk: every record of this site is lost, and the report must say so.
+                stats.records_failed += stats.records_converted.max(1);
+                stats.records_converted = 0;
+                stats.blobs_copied = 0;
+                return stats;
+            }
         }
         for (src, dst) in blob_copies {
             if let Some(parent) = dst.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            if let Ok(copied) = fs::copy(&src, &dst) {
-                stats.bytes_out += copied;
+            match fs::copy(&src, &dst) {
+                Ok(copied) => stats.bytes_out += copied,
+                Err(_) => {
+                    stats.blobs_copied -= 1;
+                    stats.records_failed += 1;
+                }
             }
         }
     } else {

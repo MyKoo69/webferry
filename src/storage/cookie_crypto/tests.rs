@@ -62,3 +62,30 @@ fn sqlite_uri_escapes_macos_spaces_and_special_chars() {
         "file:/Users/alice/Library/Application%20Support/Firefox/Profiles/test%231/cookies.sqlite?immutable=1"
     );
 }
+
+#[cfg(windows)]
+#[test]
+fn an_unreadable_local_state_is_never_replaced() {
+    let dir = std::env::temp_dir().join(format!("webferry-key-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let local_state = dir.join("Local State");
+
+    assert!(CookieCipher::for_source("Chrome", &dir).is_ok());
+    assert!(!local_state.exists(), "reading a browser must not write to it");
+
+    std::fs::write(&local_state, "{ half written").unwrap();
+    assert!(CookieCipher::for_target("Chrome", &dir).is_err());
+    assert_eq!(std::fs::read_to_string(&local_state).unwrap(), "{ half written");
+
+    std::fs::write(&local_state, r#"{"browser":{"kept":true}}"#).unwrap();
+    let CookieCipher::WindowsAes256Gcm(created) = CookieCipher::for_target("Chrome", &dir).unwrap() else {
+        unreachable!()
+    };
+    assert!(std::fs::read_to_string(&local_state).unwrap().contains("kept"));
+    let CookieCipher::WindowsAes256Gcm(read) = CookieCipher::for_source("Chrome", &dir).unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(created, read);
+    std::fs::remove_dir_all(dir).unwrap();
+}

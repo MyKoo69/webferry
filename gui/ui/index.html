@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebFerry</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <img src="logo.png" alt="" width="24" height="24">
+    <h1>WebFerry</h1>
+    <button class="top-button" id="extension-button">
+      <span data-t="extension"></span><span class="dot" id="extension-dot"></span>
+    </button>
+    <div class="languages" role="group" aria-label="Language">
+      <button class="top-button" data-language="fr" lang="fr">FR</button>
+      <button class="top-button" data-language="en" lang="en">EN</button>
+    </div>
+  </header>
+
+  <main class="work">
+    <section class="stage" id="stage">
+      <div class="crossing" id="crossing">
+        <img id="from-logo" src="logos/other.svg" alt="">
+        <div class="way"><i></i></div>
+        <img id="to-logo" src="logos/other.svg" alt="">
+      </div>
+
+      <div class="choice" id="choice">
+        <div class="browsers">
+          <h2 id="from-title" data-t="from"></h2>
+          <div class="list" id="from-list" role="radiogroup" aria-labelledby="from-title"></div>
+          <button class="link" id="pick-file" data-t="pickFile"></button>
+        </div>
+        <button class="swap" id="swap">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7h13m-4-4 4 4-4 4M17 13H4m4-4-4 4 4 4"/></svg>
+        </button>
+        <div class="browsers">
+          <h2 id="to-title" data-t="to"></h2>
+          <div class="list" id="to-list" role="radiogroup" aria-labelledby="to-title"></div>
+        </div>
+      </div>
+
+      <div class="outcome" id="outcome" role="status" hidden>
+        <h2 id="outcome-title"></h2>
+        <p id="outcome-text"></p>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <h2 class="panel-title" data-t="bring"></h2>
+      <div id="parts"></div>
+      <div class="sites" id="sites">
+        <div class="sites-head">
+          <label class="all">
+            <input type="checkbox" class="box" id="all-sites">
+            <span id="all-sites-label"></span>
+          </label>
+          <input type="search" class="field" id="search" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="site-list" id="site-list" tabindex="-1"></div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="bottom">
+    <p class="status" id="status" aria-live="polite"></p>
+    <button class="btn quiet" id="secondary"></button>
+    <button class="btn primary" id="primary"></button>
+  </footer>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <h2 id="dialog-title"></h2>
+    <div id="dialog-body"></div>
+    <div class="dialog-buttons" id="dialog-buttons"></div>
+  </dialog>
+
+  <script src="text.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

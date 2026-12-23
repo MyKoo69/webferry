@@ -1,86 +1,85 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WebFerry</title>
-  <link rel="icon" type="image/png" href="icons/webferry-32.png" />
-  <link rel="stylesheet" href="popup.css" />
+  <link rel="icon" type="image/png" href="icons/webferry-32.png">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <main class="shell">
+  <main class="sheet">
     <header class="top">
-      <div class="brand">
-        <img src="icons/webferry-32.png" alt="WebFerry" class="logo" />
-        <div>
-          <h1>WebFerry</h1>
-          <span class="sub">100 % local • Cookies, LS &amp; IndexedDB</span>
-        </div>
+      <img src="icons/webferry-48.png" alt="" width="22" height="22">
+      <h1>WebFerry</h1>
+      <div class="ways" id="ways" role="group">
+        <button data-way="send" data-t="send"></button>
+        <button data-way="receive" data-t="receive"></button>
       </div>
-      <span class="pill" id="status-text">
-        <span class="dot" id="status-dot"></span>
-        <span id="status-label">Connexion…</span>
-      </span>
     </header>
 
-    <section class="card" id="setup-card" hidden>
-      <h2>Connexion unique à l'application WebFerry</h2>
-      <p class="hint">
-        Exécute cette commande une seule fois pour lier l'extension directement à <code>webferry</code> (zéro terminal ensuite) :
-      </p>
-      <div class="cmd-box">
-        <code id="install-cmd"></code>
-        <button id="btn-copy-cmd" class="btn-mini">Copier</button>
-      </div>
-      <button id="btn-retry-native" class="btn primary">Tester la connexion native</button>
-
-      <details class="fallback">
-        <summary>Mode manuel (<code>--bridge</code> HTTP)</summary>
-        <div class="row">
-          <label for="port">Port local</label>
-          <input id="port" type="number" value="17892" min="1024" max="65535" />
-        </div>
-        <div class="row">
-          <label for="token">Token WebFerry</label>
-          <input id="token" type="text" placeholder="Ex: A7K9P2QX" autocomplete="off" spellcheck="false" />
-        </div>
-        <button id="btn-connect-http" class="btn secondary">Connecter via --bridge</button>
+    <section class="body" id="setup" hidden>
+      <h2 data-t="setupTitle"></h2>
+      <ol>
+        <li data-t="setupOpen"></li>
+        <li data-t="setupLink"></li>
+      </ol>
+      <p class="note" data-t="setupWait"></p>
+      <a class="btn primary" id="get-app" target="_blank" rel="noreferrer" data-t="getApp" href="https://github.com/MyKoo69/webferry/releases/latest"></a>
+      <details>
+        <summary data-t="otherWays"></summary>
+        <label class="line">
+          <span data-t="extensionId"></span>
+          <input class="field" id="extension-id" readonly>
+        </label>
+        <label class="line">
+          <span data-t="command"></span>
+          <input class="field" id="command" readonly>
+        </label>
+        <form class="line" id="http">
+          <span data-t="bridge"></span>
+          <span class="pair">
+            <input class="field" id="port" inputmode="numeric" value="17892" data-label="port">
+            <input class="field" id="token" autocomplete="off" spellcheck="false" data-label="token">
+            <button class="btn" data-t="connect"></button>
+          </span>
+          <span class="note warn" id="http-failed" role="status" data-t="httpFailed" hidden></span>
+        </form>
       </details>
     </section>
 
-    <section class="card" id="actions-card" hidden>
-      <h2>1. Cookies de ce navigateur</h2>
-      <div class="btn-group">
-        <button id="btn-push" class="btn primary">Exporter vers WebFerry</button>
-        <button id="btn-pull" class="btn secondary">Importer dans ce navigateur</button>
+    <section class="body" id="transfer" hidden>
+      <div class="crossing" id="crossing">
+        <img id="from-logo" alt="">
+        <div class="way"><i></i></div>
+        <img id="to-logo" alt="">
       </div>
-      <p class="hint" id="buffer-info">Buffer local : 0 cookies</p>
 
-      <hr />
+      <div class="ends" id="ends">
+        <label><span data-t="from"></span><select class="field" id="from"></select></label>
+        <label><span data-t="to"></span><select class="field" id="to"></select></label>
+      </div>
+      <div class="outcome" id="outcome" role="status" hidden>
+        <h2 id="outcome-title"></h2>
+        <p id="outcome-text"></p>
+      </div>
 
-      <h2>2. Migration binaire complète</h2>
-      <div class="field">
-        <label for="from-select">Source</label>
-        <select id="from-select"></select>
-      </div>
-      <div class="field">
-        <label for="to-select">Cible</label>
-        <select id="to-select"></select>
-      </div>
-      <div class="field">
-        <label for="domains">Filtre domaines (optionnel)</label>
-        <input id="domains" type="text" placeholder="chatgpt.com, claude.ai (vide = tout)" />
-      </div>
-      <label class="check">
-        <input id="use-buffer" type="checkbox" checked />
-        Utiliser les cookies exportés par WebFerry (gère v20 ABE)
+      <div class="parts" id="parts"></div>
+
+      <label class="only" id="only">
+        <span data-t="only"></span>
+        <input class="field" id="sites" autocomplete="off" spellcheck="false">
       </label>
-      <button id="btn-migrate" class="btn accent">Lancer la migration (Cookies + LS + IDB)</button>
     </section>
 
-    <footer class="log" id="log">Connexion automatique à WebFerry…</footer>
+    <footer class="bottom" id="bottom" hidden>
+      <p class="note" id="status" aria-live="polite"></p>
+      <button class="btn primary" id="primary"></button>
+    </footer>
   </main>
 
+  <script src="text.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

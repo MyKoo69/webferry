@@ -9,6 +9,7 @@ use anyhow::Result;
 use rayon::prelude::*;
 use rusqlite::{Connection, params};
 
+use crate::pipeline::site_filter::matches_site;
 use crate::gecko::{encode_ls_usage, encode_metadata_v2, origin_to_ff_folder};
 use crate::storage::leveldb_read::read_leveldb_entries;
 
@@ -35,6 +36,8 @@ CREATE TABLE IF NOT EXISTS data(
 pub struct ChromiumToGeckoLsStats {
     pub origins: u64,
     pub keys: u64,
+    /// Origins that could not be written.
+    pub failed: u64,
     pub bytes_out: u64,
 }
 
@@ -81,8 +84,7 @@ pub fn transcode_chromium_ls_to_firefox(
             continue;
         }
         if let Some(filter) = domain_filter {
-            let ol = origin.to_lowercase();
-            if !filter.iter().any(|d| ol.contains(d)) {
+            if !matches_site(&origin, filter) {
                 continue;
             }
         }
@@ -154,6 +156,7 @@ pub fn transcode_chromium_ls_to_firefox(
         })
         .collect();
 
+    stats.failed = (origins_vec.len() - results.len()) as u64;
     for (nkeys, sz) in results {
         stats.origins += 1;
         stats.keys += nkeys;

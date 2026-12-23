@@ -11,7 +11,7 @@ pub enum IdbKey {
 }
 
 impl IdbKey {
-    /// Compact human-readable preview for logs and the X-Ray inspector.
+    /// Compact human-readable preview.
     pub fn short_display(&self) -> String {
         match self {
             IdbKey::Number(n) => {

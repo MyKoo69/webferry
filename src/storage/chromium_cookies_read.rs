@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use rusqlite::{Connection, params};
 
+use crate::pipeline::site_filter::matches_site;
 use super::cookie_crypto::CookieCipher;
 use super::cookie_crypto::decrypt::DecryptOutcome;
 use super::cookie_record::CookieRecord;
@@ -65,7 +66,7 @@ pub fn extract_chromium_cookies(
         return Ok((Vec::new(), stats));
     }
 
-    let cipher = CookieCipher::for_target(browser_name, user_data_dir)?;
+    let cipher = CookieCipher::for_source(browser_name, user_data_dir)?;
     let conn = open_sqlite_ro(&db_path)?;
     let db_ver: i64 = conn
         .query_row("SELECT value FROM meta WHERE key = 'version'", [], |r| r.get::<_, String>(0))
@@ -90,8 +91,7 @@ pub fn extract_chromium_cookies(
             continue;
         }
         if let Some(filter) = domain_filter {
-            let hl = host.to_lowercase();
-            if !filter.iter().any(|d| hl.contains(d)) {
+            if !matches_site(&host, filter) {
                 continue;
             }
         }

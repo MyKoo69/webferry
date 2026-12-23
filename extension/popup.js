@@ -1,316 +1,283 @@
-/* WebFerry Companion — Native Messaging first (zero terminal/token), with HTTP --bridge fallback. */
+/* The extension menu. The work happens in background.js, which sends its `state` here to be drawn. */
 
 const api = typeof browser !== "undefined" ? browser : chrome;
-const NATIVE_HOST = "com.webferry.host";
-const PUSH_CHUNK_SIZE = 500;
-const PULL_CHUNK_SIZE = 350;
+const $ = (id) => document.getElementById(id);
 
-if (new URLSearchParams(location.search).get("onboarding") === "1") {
-  document.body.classList.add("onboarding");
-}
-
-const el = {
-  dot: document.getElementById("status-dot"),
-  statusLabel: document.getElementById("status-label"),
-  setupCard: document.getElementById("setup-card"),
-  installCmd: document.getElementById("install-cmd"),
-  btnCopyCmd: document.getElementById("btn-copy-cmd"),
-  btnRetryNative: document.getElementById("btn-retry-native"),
-  port: document.getElementById("port"),
-  token: document.getElementById("token"),
-  btnConnectHttp: document.getElementById("btn-connect-http"),
-  actions: document.getElementById("actions-card"),
-  btnPush: document.getElementById("btn-push"),
-  btnPull: document.getElementById("btn-pull"),
-  bufferInfo: document.getElementById("buffer-info"),
-  fromSelect: document.getElementById("from-select"),
-  toSelect: document.getElementById("to-select"),
-  domains: document.getElementById("domains"),
-  useBuffer: document.getElementById("use-buffer"),
-  btnMigrate: document.getElementById("btn-migrate"),
-  log: document.getElementById("log"),
+const PARTS = [
+  { id: "cookies", unit: "cookieCount" },
+  { id: "prefs", unit: "siteCount" },
+  { id: "offline", unit: "siteCount" },
+];
+const LOGOS = [
+  ["opera gx", "opera-gx"], ["opera", "opera"], ["zen", "zen"], ["helium", "helium"], ["brave", "brave"],
+  ["edge", "edge"], ["vivaldi", "vivaldi"], ["librewolf", "librewolf"], ["floorp", "floorp"], ["arc", "arc"],
+  ["chromium", "chromium"], ["chrome", "chrome"], ["firefox", "firefox"],
+];
+const MARKS = {
+  done: '<svg viewBox="0 0 16 16"><path d="m3 8.500 3.500 3.500L13 4.500"/></svg>',
+  failed: '<svg viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></svg>',
+  waiting: '<svg viewBox="0 0 16 16"><path d="M8 7v2"/></svg>',
+  working: "",
 };
 
-let transport = null; // "native" | "http"
-let nativePort = null;
-let nextReqId = 1;
-const pendingNative = new Map();
+let state = { link: "connecting", browsers: [], job: null };
+let refused = false; // access to the sites was denied: their cookies are out of reach
+let hereName = null; // name of the browser showing this menu, when it can be told
 
-function setLog(msg) {
-  el.log.textContent = msg;
+/* What the user picked, kept while the menu is closed. */
+const choice = { way: "send", here: "", other: "", sites: "", wanted: { cookies: true, prefs: true, offline: true } };
+try { Object.assign(choice, JSON.parse(localStorage.getItem("choice"))); } catch { /* first time */ }
+
+function remember() {
+  localStorage.setItem("choice", JSON.stringify(choice));
 }
 
-function isFirefox() {
-  return navigator.userAgent.includes("Firefox");
+/* ---------- Which browser is this? ---------- */
+
+async function findOwnName() {
+  if (api.runtime.getBrowserInfo) return (await api.runtime.getBrowserInfo()).name; // Firefox family
+  if (navigator.brave) return "Brave";
+  const agent = navigator.userAgent;
+  if (agent.includes("Edg/")) return "Edge";
+  if (agent.includes("OPR/")) return "Opera";
+  const brands = navigator.userAgentData?.brands.map((b) => b.brand) ?? [];
+  return brands.includes("Google Chrome") ? "Chrome" : null; // Helium, Vivaldi and Arc look like plain Chromium
 }
 
-function buildInstallCommand() {
-  if (isFirefox()) return "webferry --install-native-host";
-  const extId = api.runtime?.id || "<ID_EXTENSION>";
-  return `webferry --install-native-host --extension-id ${extId}`;
+/** Profiles that may be this browser: narrowed down as long as something is left. */
+function herePossible() {
+  const engine = api.runtime.getBrowserInfo ? "gecko" : "chromium";
+  const clues = [
+    (b) => b.engine === engine && !b.isSandbox,
+    (b) => hereName && b.browser.toLowerCase().includes(hereName.toLowerCase()),
+    (b) => hereName || !["Chrome", "Brave", "Edge", "Opera", "Opera GX"].includes(b.browser),
+    (b) => b.open,
+    (b) => b.hasExtension,
+  ];
+  return clues.reduce((left, clue) => {
+    const kept = left.filter(clue);
+    return kept.length ? kept : left;
+  }, state.browsers);
 }
 
-function disconnectNative(reason) {
-  nativePort = null;
-  for (const [, p] of pendingNative) {
-    p.reject(new Error(reason || "Connexion native fermée"));
-  }
-  pendingNative.clear();
+const pick = (list, id) => list.find((b) => b.id === id) ?? list[0];
+
+function ends() {
+  const possible = herePossible();
+  const here = pick(possible, choice.here);
+  const others = state.browsers.filter((b) => !b.isSandbox && b.id !== here?.id);
+  const other = others.find((b) => b.id === choice.other)
+    ?? others.find((b) => b.engine !== here?.engine) ?? others[0];
+  return { possible, here, others, other };
 }
 
-function ensureNativePort() {
-  if (nativePort) return nativePort;
-  const port = api.runtime.connectNative(NATIVE_HOST);
-  port.onMessage.addListener((msg) => {
-    const entry = pendingNative.get(msg.id);
-    if (!entry) return;
-    pendingNative.delete(msg.id);
-    if (msg.ok === false) entry.reject(new Error(msg.error || "Erreur hôte natif"));
-    else entry.resolve(msg);
-  });
-  port.onDisconnect.addListener(() => {
-    const err = api.runtime.lastError?.message || "Hôte Native Messaging introuvable";
-    disconnectNative(err);
-  });
-  nativePort = port;
-  return port;
+/* ---------- Drawing ---------- */
+
+function logoOf(name) {
+  const match = LOGOS.find(([word]) => name?.toLowerCase().includes(word));
+  return `logos/${match ? match[1] : "other"}.svg`;
 }
 
-function nativeCall(action, payload = {}) {
-  return new Promise((resolve, reject) => {
-    try {
-      const port = ensureNativePort();
-      const id = nextReqId++;
-      pendingNative.set(id, { resolve, reject });
-      port.postMessage({ id, action, ...payload });
-    } catch (e) {
-      reject(e);
-    }
-  });
+function labelOf(b) {
+  const twins = state.browsers.filter((other) => other.browser === b.browser);
+  if (twins.length < 2) return b.browser;
+  const profile = b.engine === "gecko" ? b.profileName.replace(/^[^.]*\./, "") : b.profileName;
+  const main = ["Default", "default-release", "Default (release)", ""].includes(profile);
+  return `${b.browser} (${main ? t("mainProfile") : profile})`;
 }
 
-async function httpCall(method, path, body = null) {
-  const baseUrl = `http://127.0.0.1:${Number(el.port.value) || 17892}`;
-  const headers = {
-    "Content-Type": "application/json",
-    "X-WebFerry-Token": el.token.value.trim(),
-  };
-  const opts = { method, headers };
-  if (body !== null) opts.body = JSON.stringify(body);
-  const res = await fetch(`${baseUrl}${path}`, opts);
-  const data = await res.json();
-  if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
-  return data;
+/** "https://www.ChatGPT.com/c/12, claude.ai" becomes "chatgpt.com,claude.ai". */
+function cleanSites(text) {
+  return text.toLowerCase().split(/[\s,;]+/)
+    .map((s) => s.replace(/^\w+:\/\//, "").replace(/^www\./, "").split("/")[0])
+    .filter(Boolean).join(",");
 }
 
-async function rpc(action, payload = {}) {
-  if (transport === "native") {
-    return nativeCall(action, payload);
-  }
-  switch (action) {
-    case "browsers":
-      return httpCall("GET", "/api/browsers");
-    case "cookies_push":
-      return httpCall("POST", "/api/cookies/push", payload);
-    case "cookies_pull": {
-      const qs = new URLSearchParams({
-        source: payload.source || "buffer",
-        domains: payload.domains || "",
-        offset: String(payload.offset || 0),
-        limit: String(payload.limit || PULL_CHUNK_SIZE),
-      });
-      return httpCall("GET", `/api/cookies/pull?${qs}`);
-    }
-    case "migrate":
-      return httpCall("POST", "/api/migrate", payload);
-    default:
-      throw new Error(`Action inconnue : ${action}`);
-  }
+function fillSelect(select, list, chosen) {
+  select.replaceChildren(...list.map((b) => new Option(labelOf(b), b.id, false, b.id === chosen?.id)));
+  select.disabled = list.length < 2;
 }
 
-function populateProfiles(browsers) {
-  el.fromSelect.innerHTML = "";
-  el.toSelect.innerHTML = "";
-  for (const b of browsers) {
-    const label = `${b.browser} (${b.profileName || "Root"}) [${b.engine}]`;
-    el.fromSelect.add(new Option(label, b.id));
-    el.toSelect.add(new Option(label, b.id));
-  }
-  if (browsers.length > 1) el.toSelect.selectedIndex = 1;
+function draw() {
+  const { link, job } = state;
+  $("setup").hidden = link !== "missing";
+  $("http-failed").hidden = !state.httpFailed;
+  $("transfer").hidden = $("bottom").hidden = link !== "linked";
+  $("ways").hidden = link !== "linked" || job !== null;
+  if (link !== "linked") return;
+  if (job) drawJob(job);
+  else drawChoice();
 }
 
-function showConnected(modeLabel, data) {
-  el.dot.classList.add("ok");
-  el.statusLabel.textContent = modeLabel;
-  el.setupCard.hidden = true;
-  el.actions.hidden = false;
-  el.bufferInfo.textContent = `Buffer local : ${data.bufferedCookies} cookies (${data.bufferedSource || "vide"})`;
-  populateProfiles(data.browsers || []);
-  setLog(`Connecté (${modeLabel}) — ${data.browsers.length} profils détectés.`);
-}
+function drawChoice() {
+  const { possible, here, others, other } = ends();
+  const sending = choice.way === "send";
+  document.querySelectorAll("[data-way]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.way === choice.way)));
+  $("ends").hidden = $("only").hidden = false;
+  $("outcome").hidden = true;
+  $("crossing").className = "crossing";
+  $("crossing").querySelector(".way").style.setProperty("--done", "0");
 
-function showSetup(msg) {
-  el.dot.classList.remove("ok");
-  el.statusLabel.textContent = "Non lié";
-  el.setupCard.hidden = false;
-  el.actions.hidden = true;
-  el.installCmd.textContent = buildInstallCommand();
-  setLog(msg);
-}
+  const [from, to] = sending ? [here, other] : [other, here];
+  fillSelect($("from"), sending ? possible : others, from);
+  fillSelect($("to"), sending ? others : possible, to);
+  $("from-logo").src = logoOf(from?.browser);
+  $("to-logo").src = logoOf(to?.browser);
 
-async function connectNative() {
-  try {
-    setLog("Connexion native à WebFerry…");
-    await nativeCall("ping");
-    transport = "native";
-    const data = await rpc("browsers");
-    showConnected("Natif ✓", data);
-    return true;
-  } catch (err) {
-    disconnectNative();
-    showSetup(`Hôte natif non enregistré (${err.message}). Exécute la commande ci-dessus une fois.`);
-    return false;
-  }
-}
-
-async function connectHttp() {
-  try {
-    setLog("Connexion HTTP --bridge…");
-    localStorage.setItem("wf_port", el.port.value);
-    localStorage.setItem("wf_token", el.token.value.trim());
-    transport = "http";
-    const data = await rpc("browsers");
-    showConnected("HTTP Bridge", data);
-  } catch (err) {
-    transport = null;
-    showSetup(`Erreur --bridge : ${err.message}`);
-  }
-}
-
-async function exportCookiesToRust() {
-  el.btnPush.disabled = true;
-  try {
-    setLog("Lecture des cookies via l'API navigateur…");
-    const raw = await api.cookies.getAll({});
-    const cookies = raw.map((c) => ({
-      name: c.name,
-      value: c.value,
-      domain: c.domain,
-      path: c.path || "/",
-      expiresSec: typeof c.expirationDate === "number" ? c.expirationDate : null,
-      secure: !!c.secure,
-      httpOnly: !!c.httpOnly,
-      sameSite: c.sameSite || "lax",
-      hostOnly: !!c.hostOnly,
-    }));
-
-    const sourceBrowser = isFirefox() ? "Firefox" : "Chromium";
-    let res = { received: 0, domains: 0 };
-    if (cookies.length === 0) {
-      res = await rpc("cookies_push", { sourceBrowser, append: false, cookies: [] });
-    } else {
-      for (let i = 0; i < cookies.length; i += PUSH_CHUNK_SIZE) {
-        const chunk = cookies.slice(i, i + PUSH_CHUNK_SIZE);
-        res = await rpc("cookies_push", { sourceBrowser, append: i > 0, cookies: chunk });
-      }
-    }
-    el.bufferInfo.textContent = `Buffer local : ${res.received} cookies (${res.domains} domaines)`;
-    setLog(`✓ ${res.received} cookies transférés vers WebFerry (${res.domains} domaines).`);
-  } catch (err) {
-    setLog(`Erreur export : ${err.message}`);
-  } finally {
-    el.btnPush.disabled = false;
-  }
-}
-
-async function importCookiesFromRust() {
-  el.btnPull.disabled = true;
-  try {
-    const source = el.fromSelect.value || "buffer";
-    const domains = el.domains.value.trim();
-    setLog("Récupération des cookies depuis WebFerry…");
-
-    let offset = 0;
-    let ok = 0;
-    let fail = 0;
-    while (true) {
-      const page = await rpc("cookies_pull", { source, domains, offset, limit: PULL_CHUNK_SIZE });
-      for (const c of page.cookies || []) {
-        const host = c.domain.replace(/^\./, "");
-        const scheme = c.secure ? "https" : "http";
-        const details = {
-          url: `${scheme}://${host}${c.path || "/"}`,
-          name: c.name,
-          value: c.value,
-          path: c.path || "/",
-          secure: !!c.secure,
-          httpOnly: !!c.httpOnly,
-          sameSite:
-            c.sameSite === "no_restriction" && c.secure
-              ? "no_restriction"
-              : c.sameSite === "strict"
-                ? "strict"
-                : "lax",
-        };
-        if (!c.hostOnly && !c.name.startsWith("__Host-")) details.domain = c.domain;
-        if (typeof c.expiresSec === "number") details.expirationDate = c.expiresSec;
-        try {
-          await api.cookies.set(details);
-          ok++;
-        } catch {
-          fail++;
-        }
-      }
-      offset += (page.cookies || []).length;
-      if (!page.hasMore || !(page.cookies || []).length) break;
-    }
-    setLog(`✓ ${ok} cookies importés dans ce navigateur (${fail} ignorés).`);
-  } catch (err) {
-    setLog(`Erreur import : ${err.message}`);
-  } finally {
-    el.btnPull.disabled = false;
-  }
-}
-
-async function triggerMigration() {
-  el.btnMigrate.disabled = true;
-  try {
-    setLog("Migration binaire en cours…");
-    const res = await rpc("migrate", {
-      fromId: el.fromSelect.value,
-      toId: el.toSelect.value,
-      domains: el.domains.value.trim(),
-      useBufferedCookies: el.useBuffer.checked,
-      cookies: true,
-      localstorage: true,
-      indexeddb: true,
-      dryRun: false,
+  const onlyCookies = here?.engine === "gecko" && other?.engine === "gecko";
+  $("parts").hidden = !sending;
+  $("parts").replaceChildren(...PARTS.map(({ id }) => {
+    const blocked = id !== "cookies" && onlyCookies;
+    const box = Object.assign(document.createElement("input"), {
+      type: "checkbox", className: "box mark", checked: choice.wanted[id] && !blocked, disabled: blocked,
     });
-    const r = res.report;
-    const idbTxt =
-      r.idbDbs === 0 && r.idbOrigins > 0
-        ? `${r.idbOrigins} origines IDB copiées`
-        : `${r.idbDbs} bases IDB (${r.idbRecords} recs)`;
-    setLog(`★ Terminé en ${r.elapsedSec.toFixed(2)}s : ${r.cookiesWritten} cookies, ${r.lsKeys} clés LS, ${idbTxt}.`);
-  } catch (err) {
-    setLog(`Erreur migration : ${err.message}`);
-  } finally {
-    el.btnMigrate.disabled = false;
-  }
+    box.dataset.part = id;
+    return partRow("label", box, id, "", blocked ? t("unsupported") : t(`${id}Hint`), !box.checked);
+  }));
+
+  const parts = sending ? PARTS.map((p) => p.id).filter((id) => choice.wanted[id] && !(id !== "cookies" && onlyCookies)) : ["cookies"];
+  let status = sending ? t("replace", { browser: to?.browser }) : t("receiveHint");
+  let warn = false;
+  let ready = true;
+  if (!other) [status, ready] = [t("noOther"), false];
+  else if (!parts.length) [status, ready] = [t("pickSomething"), false];
+  else if (sending && to.open) [status, warn, ready] = [t("closeTarget", { browser: to.browser }), true, false];
+  else if (refused) [status, warn] = [t("needAccess"), true];
+  say(status, warn);
+  button(other && sending ? t("transfer", { browser: to.browser }) : t("bringHere"), ready, async () => {
+    // Already granted at installation, except when the user took it back. Must come first: it needs the click.
+    refused = parts.includes("cookies") && !(await api.permissions.request({ origins: ["<all_urls>"] }));
+    if (refused) draw();
+    else ask(choice.way, { from: from.id, to: to.id, parts, domains: cleanSites(choice.sites) });
+  });
 }
 
-el.port.value = localStorage.getItem("wf_port") || "17892";
-el.token.value = localStorage.getItem("wf_token") || "";
-el.btnCopyCmd.addEventListener("click", async () => {
-  await navigator.clipboard.writeText(el.installCmd.textContent);
-  el.btnCopyCmd.textContent = "Copié !";
-  setTimeout(() => (el.btnCopyCmd.textContent = "Copier"), 1500);
-});
-el.btnRetryNative.addEventListener("click", connectNative);
-el.btnConnectHttp.addEventListener("click", connectHttp);
-el.btnPush.addEventListener("click", exportCookiesToRust);
-el.btnPull.addEventListener("click", importCookiesFromRust);
-el.btnMigrate.addEventListener("click", triggerMigration);
+function partRow(tag, mark, id, count, hint, off = false) {
+  const row = Object.assign(document.createElement(tag), { className: `part ${off ? "off" : ""}` });
+  const span = (className, textContent) => Object.assign(document.createElement("span"), { className, textContent });
+  row.append(mark, span("name", t(id)), span("count", count), span("hint", hint));
+  return row;
+}
 
-// Auto-connect natively on popup / onboarding tab open
-connectNative();
+function drawJob(job) {
+  const parts = Object.values(job.parts);
+  const failed = parts.filter((p) => p.state === "failed");
+  let result = "running";
+  if (job.finished) {
+    if (failed.length === parts.length) result = "failed";
+    else if (failed.length) result = "partial";
+    else result = parts.some((p) => p.count) ? "done" : "empty";
+  }
+  $("ends").hidden = $("only").hidden = true;
+  $("outcome").hidden = $("parts").hidden = false;
+  $("from-logo").src = logoOf(job.from);
+  $("to-logo").src = logoOf(job.to);
+  $("crossing").className = `crossing ${{ running: "moving", done: "arrived", failed: "broken" }[result] ?? ""}`;
+  const share = parts.reduce((sum, p) => {
+    if (p.state === "working") return sum + (p.total ? p.done / p.total : 0);
+    return sum + (p.state === "waiting" ? 0 : 1);
+  }, 0) / parts.length;
+  $("crossing").querySelector(".way").style.setProperty("--done", String(result === "empty" ? 0 : share));
+
+  $("outcome-title").textContent = t(result, { browser: job.to });
+  $("outcome-text").textContent = failed.length && job.finished
+    ? explain(failed[0], job)
+    : { running: t("runningText"), done: t(job.kind === "send" ? "doneText" : "receivedText"), empty: t("emptyText") }[result] ?? "";
+
+  $("parts").replaceChildren(...PARTS.filter(({ id }) => job.parts[id]).flatMap(({ id, unit }) => {
+    const part = job.parts[id];
+    const mark = Object.assign(document.createElement("span"), { className: `mark ${part.state}`, innerHTML: MARKS[part.state] });
+    const count = part.state === "done" ? t(unit, { n: part.count }) : part.total ? t("progress", part) : "";
+    const rows = [partRow("div", mark, id, count, t(`${id}Hint`))];
+    if (part.failed) rows.push(Object.assign(document.createElement("p"), { className: "note warn part-note", textContent: t("itemsFailed", { n: part.failed }) }));
+    return rows;
+  }));
+  say("");
+  button(t("back"), job.finished, () => ask("forget"));
+}
+
+function explain(part, job) {
+  const source = state.browsers.find((b) => b.browser === job.from);
+  // Reading a browser that is running usually fails because it keeps its files to itself.
+  const problem = part.problem === "unexpected" && job.kind === "receive" && source?.open ? "sourceOpen" : part.problem;
+  return t(problem in TEXT[language] ? problem : "unexpected", { from: job.from, to: job.to, detail: part.detail });
+}
+
+function say(text, warn = false) {
+  $("status").textContent = text;
+  $("status").classList.toggle("warn", warn);
+}
+
+function button(label, enabled, action) {
+  Object.assign($("primary"), { textContent: label, disabled: !enabled, onclick: action });
+}
+
+/* ---------- Link with background.js ---------- */
+
+let port = null;
+
+function connect() {
+  port = api.runtime.connect({ name: "menu" });
+  port.onMessage.addListener((next) => {
+    state = next;
+    draw();
+  });
+  // Browsers may put the background to sleep: come back to it.
+  port.onDisconnect.addListener(() => { port = null; });
+}
+
+function ask(request, details = {}) {
+  if (!port) connect();
+  port.postMessage({ request, ...details });
+}
+
+/* ---------- Start ---------- */
+
+document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
+document.querySelectorAll("[data-label]").forEach((el) => { el.placeholder = t(el.dataset.label); el.setAttribute("aria-label", t(el.dataset.label)); });
+document.body.classList.toggle("onboarding", new URLSearchParams(location.search).get("onboarding") === "1");
+$("sites").placeholder = t("onlyExample");
+$("sites").value = choice.sites;
+$("extension-id").value = api.runtime.id;
+$("command").value = api.runtime.getBrowserInfo
+  ? "webferry --install-native-host"
+  : `webferry --install-native-host --extension-id ${api.runtime.id}`;
+$("port").value = localStorage.getItem("wf_port") ?? "17892";
+$("token").value = localStorage.getItem("wf_token") ?? "";
+
+document.querySelectorAll("[data-way]").forEach((el) => el.addEventListener("click", () => {
+  choice.way = el.dataset.way;
+  remember();
+  draw();
+}));
+for (const side of ["from", "to"]) {
+  $(side).addEventListener("change", (e) => {
+    const isHere = (side === "from") === (choice.way === "send");
+    choice[isHere ? "here" : "other"] = e.target.value;
+    remember();
+    draw();
+  });
+}
+$("parts").addEventListener("change", (e) => {
+  const { part } = e.target.dataset;
+  choice.wanted[part] = e.target.checked;
+  remember();
+  draw();
+  document.querySelector(`[data-part="${part}"]`)?.focus();
+});
+$("sites").addEventListener("input", (e) => { choice.sites = e.target.value; remember(); });
+for (const id of ["extension-id", "command", "token"]) $(id).addEventListener("focus", (e) => e.target.select());
+$("http").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const [bridgePort, token] = [Number($("port").value) || 17892, $("token").value.trim()];
+  localStorage.setItem("wf_port", String(bridgePort));
+  localStorage.setItem("wf_token", token);
+  ask("useHttp", { port: bridgePort, token });
+});
+
+findOwnName().then((name) => {
+  hereName = name;
+  connect();
+  // Follows browsers being opened or closed, and the app being linked.
+  setInterval(() => { if (!state.job) ask("refresh"); }, 2000);
+});

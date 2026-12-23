@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+use crate::pipeline::site_filter::matches_site;
 use super::cookies::open_sqlite_ro;
 
 /// Portable cookie representation exchanged between storage engines and the WebExtension.
@@ -75,8 +76,7 @@ pub fn extract_firefox_cookies(
             continue;
         }
         if let Some(filter) = domain_filter {
-            let hl = host.to_lowercase();
-            if !filter.iter().any(|d| hl.contains(d)) {
+            if !matches_site(&host, filter) {
                 continue;
             }
         }

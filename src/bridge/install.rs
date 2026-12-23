@@ -63,7 +63,8 @@ fn normalize_chromium_origin(raw: &str) -> String {
 
 /// Registers the Native Messaging host for all major Chromium browsers + Firefox (current user, no admin).
 pub fn install_native_host(extension_ids: &[String]) -> Result<Vec<String>> {
-    let exe = std::env::current_exe()?.canonicalize().unwrap_or(std::env::current_exe()?);
+    let exe = lasting_exe(std::env::current_exe()?);
+    let exe = exe.canonicalize().unwrap_or(exe);
     let exe_clean = strip_verbatim_prefix(&exe);
 
     let cr_ids: Vec<String> = extension_ids
@@ -157,7 +158,7 @@ pub fn uninstall_native_host() -> Result<usize> {
     #[cfg(windows)]
     {
         for key in WINDOWS_CHROMIUM_KEYS.iter().chain(std::iter::once(&WINDOWS_FIREFOX_KEY)) {
-            let status = std::process::Command::new("reg")
+            let status = reg_command()
                 .args(["delete", key, "/f"])
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
@@ -192,6 +193,42 @@ pub fn uninstall_native_host() -> Result<usize> {
     }
 
     Ok(removed)
+}
+
+/// Manifests currently registered for this user, Chromium first.
+pub fn installed_manifests() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    #[cfg(windows)]
+    if let Some(dir) = windows_manifest_dir() {
+        candidates.push(dir.join(format!("{NATIVE_HOST_NAME}.chromium.json")));
+        candidates.push(dir.join(format!("{NATIVE_HOST_NAME}.firefox.json")));
+    }
+    #[cfg(target_os = "macos")]
+    let dirs = macos_chromium_dirs().into_iter().chain(macos_firefox_dirs());
+    #[cfg(target_os = "linux")]
+    let dirs = linux_chromium_dirs().into_iter().chain(linux_firefox_dirs());
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    candidates.extend(dirs.map(|d| d.join(format!("{NATIVE_HOST_NAME}.json"))));
+    candidates.retain(|p| p.is_file());
+    candidates
+}
+
+/// `reg.exe` without the console window that would flash when the desktop app runs it.
+#[cfg(windows)]
+fn reg_command() -> std::process::Command {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let mut cmd = std::process::Command::new("reg");
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
+/// An AppImage runs from a folder that disappears when it closes: browsers must start the image itself.
+fn lasting_exe(running: PathBuf) -> PathBuf {
+    match (std::env::var_os("APPDIR"), std::env::var_os("APPIMAGE")) {
+        (Some(mounted), Some(image)) if running.starts_with(&mounted) => PathBuf::from(image),
+        _ => running,
+    }
 }
 
 fn strip_verbatim_prefix(p: &Path) -> PathBuf {
@@ -260,7 +297,7 @@ fn install_windows(
 
 #[cfg(windows)]
 fn set_hkcu_default(key: &str, manifest_path: &Path) -> Result<()> {
-    let status = std::process::Command::new("reg")
+    let status = reg_command()
         .args(["add", key, "/ve", "/t", "REG_SZ", "/d", &manifest_path.to_string_lossy(), "/f"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -273,7 +310,7 @@ fn set_hkcu_default(key: &str, manifest_path: &Path) -> Result<()> {
 
 #[cfg(windows)]
 fn set_hkcu_value(key: &str, name: &str, val: &str) -> Result<()> {
-    let status = std::process::Command::new("reg")
+    let status = reg_command()
         .args(["add", key, "/v", name, "/t", "REG_SZ", "/d", val, "/f"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -316,7 +353,7 @@ fn install_unix_dirs(
 fn macos_chromium_dirs() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
     let app = home.join("Library").join("Application Support");
-    ["Google/Chrome", "Microsoft Edge", "BraveSoftware/Brave-Browser", "Chromium", "Vivaldi", "imput/Helium"]
+    ["Google/Chrome", "Microsoft Edge", "BraveSoftware/Brave-Browser", "Chromium", "Vivaldi", "Arc/User Data", "net.imput.helium"]
         .iter()
         .map(|b| app.join(b).join("NativeMessagingHosts"))
         .collect()
@@ -342,7 +379,7 @@ fn macos_firefox_dirs() -> Vec<PathBuf> {
 fn linux_chromium_dirs() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
     let cfg = home.join(".config");
-    ["google-chrome", "microsoft-edge", "BraveSoftware/Brave-Browser", "chromium", "vivaldi", "helium"]
+    ["google-chrome", "microsoft-edge", "BraveSoftware/Brave-Browser", "chromium", "vivaldi", "net.imput.helium"]
         .iter()
         .map(|b| cfg.join(b).join("NativeMessagingHosts"))
         .collect()

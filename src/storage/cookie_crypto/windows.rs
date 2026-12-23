@@ -1,10 +1,11 @@
 //! Windows DPAPI wrapper for reading or creating Chromium's `Local State` AES-256 cookie key.
 
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::ptr;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use rand::RngCore;
@@ -14,26 +15,32 @@ use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CryptProtectData, CryptUnprotectData,
 };
 
-/// Reads and DPAPI-unwraps `os_crypt.encrypted_key` from `Local State`, or creates a fresh key.
+/// Reads and DPAPI-unwraps `os_crypt.encrypted_key` from `Local State`.
+/// `None` when the browser has no key yet; an error when there may be one that cannot be read.
+pub fn read_chromium_aes_key(user_data_dir: &Path) -> Result<Option<[u8; 32]>> {
+    let text = match fs::read_to_string(user_data_dir.join("Local State")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).context("Local State illisible"),
+    };
+    let state: Value = serde_json::from_str(&text).context("Local State illisible")?;
+    let Some(b64) = state.pointer("/os_crypt/encrypted_key").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let raw = B64.decode(b64)?;
+    let wrapped = raw.strip_prefix(b"DPAPI").context("format de clé inconnu dans Local State")?;
+    let key = dpapi_unprotect(wrapped)?;
+    let key = <[u8; 32]>::try_from(key.as_slice()).context("clé de taille inattendue dans Local State")?;
+    Ok(Some(key))
+}
+
+/// Same as [`read_chromium_aes_key`], but gives the browser a fresh key when it has none.
+/// Never replaces an existing key: everything the browser encrypted with it would be lost.
 pub fn get_or_create_chromium_aes_key(user_data_dir: &Path) -> Result<[u8; 32]> {
-    let local_state = user_data_dir.join("Local State");
-    if local_state.is_file() {
-        if let Ok(text) = fs::read_to_string(&local_state) {
-            if let Ok(val) = serde_json::from_str::<Value>(&text) {
-                if let Some(b64) = val.pointer("/os_crypt/encrypted_key").and_then(|v| v.as_str()) {
-                    let raw = B64.decode(b64)?;
-                    if raw.starts_with(b"DPAPI") {
-                        let key = dpapi_unprotect(&raw[5..])?;
-                        if key.len() == 32 {
-                            let mut arr = [0u8; 32];
-                            arr.copy_from_slice(&key);
-                            return Ok(arr);
-                        }
-                    }
-                }
-            }
-        }
+    if let Some(key) = read_chromium_aes_key(user_data_dir)? {
+        return Ok(key);
     }
+    let local_state = user_data_dir.join("Local State");
 
     let mut key = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut key);

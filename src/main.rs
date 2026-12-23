@@ -1,22 +1,10 @@
 //! Entry point for `webferry` — Universal Rust binary session transcoder + Native Messaging / HTTP bridge.
 
-mod ast;
-mod blink;
-mod bridge;
-mod cli;
-mod gecko;
-mod pipeline;
-mod storage;
-mod tui;
-
 use std::path::PathBuf;
 
 use anyhow::Result;
-use clap::Parser;
-
-/// Set this to the permanent 32-character Chrome Web Store extension ID once published.
-/// When set, `--install-native-host` and `--open-store` work without passing `--extension-id`.
-pub const CHROME_WEB_STORE_ID: Option<&str> = None;
+use clap::{CommandFactory, Parser};
+use webferry::{CHROME_WEB_STORE_ID, bridge, cli};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -65,7 +53,7 @@ struct Args {
     #[arg(long)]
     token: Option<String>,
 
-    /// Run in headless CLI mode instead of the TUI
+    /// Transfer without naming the browsers: first Firefox-family profile to first Chromium one
     #[arg(long)]
     cli: bool,
 
@@ -177,7 +165,7 @@ fn main() -> Result<()> {
         });
     }
 
-    let headless = args.cli
+    let transfer = args.cli
         || args.list
         || args.from.is_some()
         || args.to.is_some()
@@ -185,7 +173,7 @@ fn main() -> Result<()> {
         || args.cookies_file.is_some()
         || args.dry_run
         || args.sandbox;
-    if headless {
+    if transfer {
         return cli::run_cli(cli::CliArgs {
             list: args.list,
             from: args.from,
@@ -201,5 +189,7 @@ fn main() -> Result<()> {
             no_idb: args.no_idb,
         });
     }
-    tui::run_tui()
+    // The interface is the desktop app (`gui/`): here, only commands.
+    Args::command().print_help()?;
+    Ok(())
 }

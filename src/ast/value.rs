@@ -105,7 +105,7 @@ pub enum JsValue {
     File(JsFile),
 }
 
-/// Aggregated counters of decoded JS value kinds for live TUI telemetry.
+/// Aggregated counters of decoded JS value kinds.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TypeCounts {
     pub objects: u64,

@@ -69,6 +69,19 @@ impl CookieCipher {
         }
     }
 
+    /// Cipher for reading a browser. Unlike [`Self::for_target`], never writes to its folder.
+    pub fn for_source(browser: &str, user_data_dir: &Path) -> Result<Self> {
+        #[cfg(windows)]
+        {
+            let _ = browser;
+            // Without a key, the browser has no encrypted cookie to decrypt.
+            let key = windows::read_chromium_aes_key(user_data_dir)?.unwrap_or_default();
+            Ok(Self::WindowsAes256Gcm(key))
+        }
+        #[cfg(not(windows))]
+        Self::for_target(browser, user_data_dir)
+    }
+
     /// Encrypts a cookie in Chromium DB v24 format (`SHA256(host_key) || value`).
     pub fn encrypt_v24(&self, host_key: &str, value: &str) -> Result<Vec<u8>> {
         let domain_hash = Sha256::digest(host_key.as_bytes());
