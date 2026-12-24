@@ -1,15 +1,27 @@
-# WebFerry Extension (MV3)
+# WebFerry extension
 
-Transfers your cookies directly to the local **WebFerry** desktop app using the browser's official `cookies` and Native Messaging APIs — 100% locally, with zero cloud or remote servers.
+You need this if you're leaving Chrome, Edge or Brave on Windows. They lock their cookies there, and only something running inside the browser can read them. The extension does that and passes them to the WebFerry app.
 
-## Install
+For anything else the app is enough, you can skip this.
 
-### Chrome, Brave, Edge, Opera, Vivaldi, Helium
-1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select this `extension/` folder.
-2. Open the **WebFerry** desktop app and click **Extension → Link**.
+## Install it
 
-### Firefox, Zen, LibreWolf (127+)
-1. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select `extension/manifest.json`.
-2. Open the **WebFerry** desktop app and click **Extension → Link**.
+It's not on the Chrome Web Store yet, so you have to add it by hand.
 
-Once linked, click the WebFerry icon in your browser anytime to start a transfer.
+1. Install the [WebFerry app](https://github.com/MyKoo69/webferry#download) if you don't have it.
+2. Download [webferry-extension.zip](https://github.com/MyKoo69/webferry/releases/latest/download/webferry-extension.zip) and unzip it somewhere it can stay. The browser loads the extension from that folder, so don't delete it.
+3. In the browser you're leaving, open `chrome://extensions` (it works in Edge and Brave too).
+4. Turn on "Developer mode", click "Load unpacked" and select the folder.
+5. Open the WebFerry app, click "Extension", then "Link". You only do this once.
+
+## Use it
+
+<img src="../assets/extension.png" alt="The WebFerry menu in Chrome, ready to send everything to Firefox" width="300">
+
+1. Close the browser you're moving to.
+2. In the browser you're leaving, click the WebFerry icon. If you don't see it, it's behind the puzzle piece.
+3. Pick your new browser, untick what you don't want to bring, and click "Transfer".
+
+If your new browser already has data for the same sites, it gets replaced. Once you've moved, you can remove the extension.
+
+"Receive" goes the other way: it brings the sign-ins from another browser into the one you're using, without closing it.

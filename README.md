@@ -1,71 +1,66 @@
-<p align="center">
-  <img src="assets/banner.png" alt="WebFerry — Switch browsers. Stay signed in." width="100%" />
-</p>
+<img src="assets/banner.png" alt="WebFerry. Switch browsers, stay signed in." width="100%">
 
-<p align="center">
-  <a href="https://github.com/MyKoo69/webferry/releases/latest"><img src="https://img.shields.io/github/v/release/MyKoo69/webferry?style=flat-square&color=7c3aed" alt="Latest release" /></a>
-  <a href="https://github.com/MyKoo69/webferry/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MyKoo69/webferry/ci.yml?style=flat-square&label=build" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-10b981?style=flat-square" alt="MIT License" /></a>
-</p>
+When you switch browsers, you have to sign in to every site again. WebFerry copies the cookies and site data from your old browser to the new one, so you open it and you're still signed in.
 
-Move your **cookies**, **`localStorage`**, and **`IndexedDB`** (including files and Blobs) directly between Firefox-based and Chromium-based browsers. Everything runs locally on your machine — no cloud, no account.
+It works between Firefox, Chrome, Brave, Edge, Zen, Vivaldi, Opera and [a few others](#browsers), on Windows, macOS and Linux. Everything stays on your computer.
 
 ## Download
 
-Grab the latest build from [Releases](https://github.com/MyKoo69/webferry/releases/latest) (Windows, macOS, Linux — built directly by GitHub Actions):
+| System | File |
+| --- | --- |
+| Windows | [WebFerry_0.5.0_x64-setup.exe](https://github.com/MyKoo69/webferry/releases/download/v0.5.0/WebFerry_0.5.0_x64-setup.exe) |
+| macOS (Apple Silicon) | [WebFerry_0.5.0_aarch64.dmg](https://github.com/MyKoo69/webferry/releases/download/v0.5.0/WebFerry_0.5.0_aarch64.dmg) |
+| Linux | [WebFerry_0.5.0_amd64.deb](https://github.com/MyKoo69/webferry/releases/download/v0.5.0/WebFerry_0.5.0_amd64.deb) or [WebFerry_0.5.0_amd64.AppImage](https://github.com/MyKoo69/webferry/releases/download/v0.5.0/WebFerry_0.5.0_amd64.AppImage) |
 
-- **WebFerry app** (`WebFerry_…-setup.exe`, `.dmg`, `.AppImage`, `.deb`): desktop window, nothing to type.
-- **`webferry` CLI** (`webferry-windows-x86_64.exe`, `webferry-macos-arm64`, `webferry-linux-x86_64`): command-line binary.
-- **Browser extension** (`webferry-extension.zip`): optional companion for Chrome / Edge / Brave on Windows.
+If you're leaving Chrome, Edge or Brave on Windows, get [the extension](https://github.com/MyKoo69/webferry/releases/latest/download/webferry-extension.zip) too and [follow these steps](extension/README.md). Those three lock their cookies, and the app can't read them on its own.
 
-> **First launch:** binaries aren't code-signed yet. On Windows, click *More info → Run anyway*. On macOS, allow it under *System Settings → Privacy & Security*.
+The app isn't signed yet, so you'll get a warning the first time you open it. On Windows, click "More info", then "Run anyway". On macOS, try to open it once, then go to System Settings > Privacy & Security and click "Open Anyway".
 
-<p align="center">
-  <img src="assets/preview.png" alt="WebFerry browser selection" width="82%" />
-</p>
+## How to use it
 
-## Usage
+<img src="assets/app.png" alt="The WebFerry window, ready to move everything from Firefox to Brave" width="820">
 
-### Desktop app
+1. Install your new browser, open it once, then close it.
+2. Open WebFerry. Pick your old browser on the left and the new one on the right.
+3. Untick anything you don't want to bring.
+4. Click "Transfer". When it's done, open your new browser.
 
-1. Pick the browser you're leaving and the one you're moving to.
-2. Choose what to bring and uncheck any sites you want to skip.
-3. Close the target browser and click **Transfer** (or **Try it first** for a dry run).
+If the new browser already has data for the same sites, it gets replaced and there's no backup. "Try it first" checks everything without changing anything.
 
-### Command line
+Passwords, bookmarks and history aren't copied. Your new browser can import those itself. A few sites, like banks, will still ask you to sign in again.
 
-```bash
+## Browsers
+
+Firefox, Zen, LibreWolf, Floorp, Waterfox, Chrome, Brave, Edge, Opera, Vivaldi and Helium. Also Opera GX on Windows and macOS, Chromium on macOS and Linux, and Arc on macOS.
+
+From one Firefox-based browser to another (Firefox to Zen, for example), only the sign-ins can be moved for now.
+
+## Is it safe?
+
+Anyone who has your cookies can get into your accounts, so check before you trust a tool like this one. All the code is here, GitHub [builds the downloads](https://github.com/MyKoo69/webferry/actions) from it, and the app never uses the internet. More in [PRIVACY.md](PRIVACY.md).
+
+## Command line
+
+There's also a version for the terminal: [Windows](https://github.com/MyKoo69/webferry/releases/latest/download/webferry-windows-x86_64.exe), [macOS](https://github.com/MyKoo69/webferry/releases/latest/download/webferry-macos-arm64), [Linux](https://github.com/MyKoo69/webferry/releases/latest/download/webferry-linux-x86_64).
+
+```
 webferry --list
 webferry --from firefox --to brave
-webferry --from helium --to firefox --domains chatgpt.com,claude.ai
+webferry --from firefox --to brave --domains github.com,reddit.com --dry-run
 ```
 
-### Supported browsers
-- **Gecko:** Firefox, Zen, LibreWolf, Floorp, Waterfox
-- **Chromium:** Chrome, Brave, Edge, Opera, Opera GX, Vivaldi, Helium, Arc, Chromium
+`--dry-run` checks everything without writing anything. The messages are only in French for now.
 
-### Chrome, Edge & Brave on Windows
-Firefox → Chromium, macOS, Linux, and all `localStorage` / `IndexedDB` transfers work with **just the app**.
+## Building it yourself
 
-On Windows, Chrome, Edge, and Brave lock their session cookies with App-Bound Encryption (`v20`). To transfer those cookies too:
-- Install the **WebFerry** browser extension, open the WebFerry app, and click **Extension → Link**.
-- Or pick a JSON / Netscape cookie export (**Use a cookie file…** in the app, or `--cookies-file cookies.json` in the CLI).
+You need [Rust](https://rustup.rs), and [these packages](https://tauri.app/start/prerequisites/#linux) if you're on Linux.
 
-*(Sites using hardware TPM-bound DBSC sessions may still ask you to sign in once on the new browser.)*
-
-## Build from source
-
-Requires [Rust](https://rustup.rs/):
-
-```bash
-git clone https://github.com/MyKoo69/webferry.git
+```
+git clone https://github.com/MyKoo69/webferry
 cd webferry
-cargo build --release                   # CLI
-cargo build --release -p webferry-gui   # Desktop app
+cargo build --release -p webferry-gui
 ```
 
-On Linux, the desktop app needs the [Tauri system packages](https://tauri.app/start/prerequisites/#linux).
+The app ends up in `target/release`. For the terminal version, run `cargo build --release` instead.
 
-## Privacy & License
-
-WebFerry makes zero network requests and sends nothing anywhere — see [PRIVACY.md](PRIVACY.md). Licensed under [MIT](LICENSE).
+[MIT license](LICENSE)
